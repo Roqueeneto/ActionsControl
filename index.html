@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Relatório de Ocorrências</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+
+  <!-- XLSX p/ export/import -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.20.0/dist/xlsx.full.min.js"></script>
+
+  <style>
+    :root{ --muted:#9ca3af; --text:#e5e7eb; --surface:#0b1220; --line:#1f2937; }
+    *{box-sizing:border-box}
+    body{margin:0; font-family:system-ui,Segoe UI,Roboto,Inter,Arial; background:linear-gradient(120deg,#0b1220,#0f172a); color:var(--text)}
+    .wrap{max-width:980px; margin:24px auto; padding:16px}
+    .header{display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px}
+    h1{font-size:1.25rem; margin:0}
+    .date{font-size:.9rem; color:var(--muted)}
+    .card{background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.08); border-radius:16px; padding:16px}
+    form .row{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+    form .row-1{grid-template-columns:1fr}
+    label{font-size:.9rem; color:var(--muted); display:block; margin-bottom:6px}
+    input[type=text], textarea, select{
+      width:100%; padding:12px 14px; border-radius:12px; border:1px solid rgba(255,255,255,.12);
+      background:var(--surface); color:var(--text)
+    }
+    textarea{min-height:86px; resize:vertical}
+    input[type=file]{width:100%; padding:10px; border-radius:12px; border:1px dashed rgba(255,255,255,.18); background:var(--surface); color:var(--muted)}
+    .actions{display:flex; gap:10px; flex-wrap:wrap; margin-top:12px}
+    button{
+      appearance:none; border:none; border-radius:12px; padding:10px 14px; font-weight:600; cursor:pointer;
+      background:linear-gradient(135deg,#0ea5e9,#22d3ee); color:#001018
+    }
+    button.secondary{background:#1f2937; color:#e5e7eb; border:1px solid rgba(255,255,255,.08)}
+    button.danger{background:linear-gradient(135deg,#ef4444,#f97316); color:#fff}
+    .grid{margin-top:18px; overflow:auto; border:1px solid rgba(255,255,255,.08); border-radius:12px}
+    table{width:100%; border-collapse:collapse; min-width:900px; font-size:.92rem}
+    th, td{padding:12px; border-bottom:1px solid rgba(255,255,255,.07); vertical-align:top}
+    thead th{position:sticky; top:0; background:#0b1220; z-index:1}
+    .pill{display:inline-flex; gap:8px; align-items:center; padding:6px 10px; background:#111827; border-radius:999px; font-size:.82rem; border:1px solid rgba(255,255,255,.08)}
+    .thumb{width:64px; height:64px; object-fit:cover; border:1px solid rgba(255,255,255,.12); border-radius:10px}
+    .empty{color:var(--muted); text-align:center; padding:16px}
+    .note{font-size:.85rem; color:#a3a3a3; margin-top:8px}
+    .badge{display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:999px; background:#0b5; color:#001; font-weight:700}
+    .badge.off{background:#555; color:#eee}
+    @media (max-width:720px){form .row{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <h1>Relatório de Ocorrências</h1>
+      <div class="date" id="today"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:12px">
+      <div class="actions" style="margin-bottom:10px">
+        <button type="button" class="secondary" id="btnConnect">Conectar pasta de rede</button>
+        <span id="netStatus" class="badge off">Pasta: não conectada</span>
+
+        <button type="button" class="secondary" id="btnInstall" hidden>Instalar app</button>
+        <input type="file" id="csvPicker" accept=".csv,text/csv" hidden />
+        <button type="button" class="secondary" id="btnImport">Importar CSV (fundir dados)</button>
+      </div>
+
+      <form id="form">
+        <div class="row">
+          <div>
+            <label for="linha">Linha <span style="color:#fca5a5">*</span></label>
+            <select id="linha" required>
+              <option value="" disabled selected>— selecione —</option>
+              <option>SMTA - S</option>
+              <option>SMTA - C</option>
+              <option>SMTB - S</option>
+              <option>SMTB - C</option>
+              <option>SMTC - S</option>
+              <option>SMTC - C</option>
+            </select>
+          </div>
+          <div>
+            <label for="maquina">Máquina <span style="color:#fca5a5">*</span></label>
+            <input id="maquina" type="text" placeholder="Ex.: NPM-D3 / Tear 06 / Forno" required />
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="problema">Problema <span style="color:#fca5a5">*</span></label>
+            <textarea id="problema" placeholder="Descreva o sintoma/defeito observado" required></textarea>
+          </div>
+          <div>
+            <label for="causa">Causa <span style="color:#fca5a5">*</span></label>
+            <textarea id="causa" placeholder="Causa identificada" required></textarea>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-1">
+            <label for="acao">Ação <span style="color:#fca5a5">*</span></label>
+            <textarea id="acao" placeholder="Ação tomada / recomendada" required></textarea>
+          </div>
+          <div>
+            <label for="foto">Foto (câmera ou galeria) <span style="color:#fca5a5">*</span></label>
+            <input id="foto" type="file" accept="image/*" capture="environment" required />
+            <div class="note">As imagens são comprimidas (~1280px de largura) antes de salvar.</div>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="submit">Salvar registro</button>
+          <button type="button" class="secondary" id="btnCsv">Exportar CSV (com imagem base64)</button>
+          <button type="button" class="secondary" id="btnXlsx">Exportar XLSX (sem imagem)</button>
+          <button type="button" class="danger" id="btnClear">Limpar dados locais</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="grid">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>Data</th><th>Linha</th><th>Máquina</th>
+              <th>Problema</th><th>Causa</th><th>Ação</th><th>Foto</th><th>Opções</th>
+            </tr>
+          </thead>
+          <tbody id="tbody">
+            <tr><td colspan="9" class="empty">Nenhum registro salvo ainda.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">Se “Pasta: conectada”, cada novo registro também é gravado na pasta escolhida (CSV acumulado + 1 JSON por registro).</div>
+    </div>
+  </div>
+
+  <script>
+    // ====== PWA register ======
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('service-worker.js');
+      });
+    }
+
+    // ====== Install prompt ======
+    let deferredPrompt = null;
+    const btnInstall = document.getElementById('btnInstall');
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      btnInstall.hidden = false;
+    });
+    btnInstall.addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice; // accepted/dismissed
+      deferredPrompt = null;
+      btnInstall.hidden = true;
+    });
+
+    // ======= Data helpers =======
+    const pad = n => String(n).padStart(2,'0');
+    const nowISO = () => {
+      const d = new Date();
+      const yyyy = d.getFullYear(), mm = pad(d.getMonth()+1), dd = pad(d.getDate());
+      const hh = pad(d.getHours()), mi = pad(d.getMinutes()), ss = pad(d.getSeconds());
+      return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`;
+    };
+    document.getElementById('today').textContent = `Hoje: ${nowISO().slice(0,10)}`;
+
+    // ======= Local persistence =======
+    const KEY = 'relatorios_ocorrencias_pwa_v1';
+    const loadAll = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } };
+    const saveAll = (rows) => localStorage.setItem(KEY, JSON.stringify(rows));
+
+    // ======= Image compression =======
+    async function fileToDataURLCompressed(file, maxW=1280, quality=0.8){
+      if(!file) return '';
+      const img = new Image();
+      const reader = new FileReader();
+      const dataURL = await new Promise((res,rej)=>{ reader.onload=()=>res(reader.result); reader.onerror=rej; reader.readAsDataURL(file); });
+      await new Promise((res,rej)=>{ img.onload=res; img.onerror=rej; img.src=dataURL; });
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const scale = img.width > maxW ? (maxW / img.width) : 1;
+      canvas.width = Math.round(img.width*scale);
+      canvas.height = Math.round(img.height*scale);
+      ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      const isPng = (file.type||'').includes('png');
+      return canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', quality);
+    }
+
+    // ======= UI table render =======
+    const tbody = document.getElementById('tbody');
+    const escapeHtml = s => (s||'').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+    const nl2br = s => (s||'').replace(/\n/g,'<br>');
+
+    function render(){
+      const rows = loadAll();
+      if(rows.length===0){ tbody.innerHTML = `<tr><td colspan="9" class="empty">Nenhum registro salvo ainda.</td></tr>`; return; }
+      tbody.innerHTML = rows.map((r,i)=>`
+        <tr>
+          <td>${i+1}</td>
+          <td><span class="pill">${r.data}</span></td>
+          <td>${escapeHtml(r.linha)}</td>
+          <td>${escapeHtml(r.maquina)}</td>
+          <td>${nl2br(escapeHtml(r.problema))}</td>
+          <td>${nl2br(escapeHtml(r.causa))}</td>
+          <td>${nl2br(escapeHtml(r.acao))}</td>
+          <td>${r.foto ? `<img class="thumb" src="${r.foto}" alt="foto">` : '—'}</td>
+          <td>
+            <button type="button" class="secondary" onclick="downloadFoto(${i})">Baixar foto</button>
+            <button type="button" class="danger" onclick="del(${i})">Excluir</button>
+          </td>
+        </tr>`).join('');
+    }
+    window.downloadFoto = (idx)=>{
+      const r = loadAll()[idx]; if(!r?.foto){ alert('Sem foto.'); return; }
+      const a = document.createElement('a'); a.href = r.foto;
+      a.download = `foto_${idx+1}_${r.data.replace(/[ :]/g,'_')}.jpg`; a.click();
+    };
+    window.del = (idx)=>{
+      const rows = loadAll(); if(!rows[idx]) return;
+      if(!confirm('Excluir este registro?')) return;
+      rows.splice(idx,1); saveAll(rows); render();
+    };
+
+    // ======= Network folder (File System Access API) =======
+    let dirHandle = null;
+    const netStatus = document.getElementById('netStatus');
+
+    async function connectFolder(){
+      try{
+        dirHandle = await window.showDirectoryPicker({ id:'report-bd' });
+        netStatus.textContent = 'Pasta: conectada';
+        netStatus.classList.remove('off');
+      }catch(e){
+        console.warn(e);
+        alert('Não foi possível conectar à pasta. Verifique permissões e tente novamente.');
+      }
+    }
+    document.getElementById('btnConnect').addEventListener('click', connectFolder);
+
+    async function ensureFile(name){
+      if(!dirHandle) return null;
+      try{ return await dirHandle.getFileHandle(name, { create:true }); }
+      catch(e){ console.warn('Falha ao garantir arquivo', name, e); return null; }
+    }
+    async function readText(fileHandle){ const f = await fileHandle.getFile(); return await f.text(); }
+    async function writeText(fileHandle, text){ const w = await fileHandle.createWritable(); await w.write(text); await w.close(); }
+
+    async function saveRecordToNetwork(record){
+      if(!dirHandle) return;
+      const csvName = 'report_bd.csv';
+      const csvHandle = await ensureFile(csvName);
+      if(csvHandle){
+        let csv = '';
+        try{ csv = await readText(csvHandle); }catch{}
+        const header = 'Data;Linha;Máquina;Problema;Causa;Ação;Foto(Base64)\n';
+        if(!csv.trim()) csv = header;
+        const line = [
+          record.data, record.linha, record.maquina,
+          (record.problema||'').replace(/\n/g,' \\n '),
+          (record.causa||'').replace(/\n/g,' \\n '),
+          (record.acao||'').replace(/\n/g,' \\n '),
+          record.foto || ''
+        ].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(';') + '\n';
+        await writeText(csvHandle, csv + line);
+      }
+      const safeTS = record.data.replace(/[: ]/g,'-');
+      const jsonHandle = await ensureFile(`report_${safeTS}.json`);
+      if(jsonHandle){ await writeText(jsonHandle, JSON.stringify(record, null, 2)); }
+    }
+
+    // ======= Form handling =======
+    const form = document.getElementById('form');
+    form.addEventListener('submit', async (e)=>{
+      e.preventDefault();
+      const linha = document.getElementById('linha').value;
+      const maquina = document.getElementById('maquina').value.trim();
+      const problema = document.getElementById('problema').value.trim();
+      const causa = document.getElementById('causa').value.trim();
+      const acao = document.getElementById('acao').value.trim();
+      const file = document.getElementById('foto').files[0];
+
+      if(!linha || !maquina || !problema || !causa || !acao || !file){
+        alert('Todos os campos (incluindo a foto) são obrigatórios.');
+        return;
+      }
+
+      let fotoB64 = '';
+      try { fotoB64 = await fileToDataURLCompressed(file); }
+      catch(e){ alert('Falha ao processar a imagem.'); return; }
+
+      const record = { data: nowISO(), linha, maquina, problema, causa, acao, foto: fotoB64 };
+
+      const rows = loadAll(); rows.push(record); saveAll(rows);
+
+      try{ if(dirHandle) await saveRecordToNetwork(record); }catch(err){
+        console.warn('Falha rede:', err);
+        alert('Registro salvo localmente, mas não gravou na pasta de rede.');
+      }
+
+      form.reset(); render(); document.getElementById('linha').selectedIndex = 0;
+    });
+
+    // ======= Export / Import / Clear =======
+    document.getElementById('btnCsv').addEventListener('click', ()=>{
+      const rows = loadAll(); if(!rows.length){ alert('Nada para exportar.'); return; }
+      const header = ['Data','Linha','Máquina','Problema','Causa','Ação','Foto(Base64)'];
+      const csvRows = [header.join(';')];
+      for(const r of rows){
+        const line = [
+          r.data, r.linha, r.maquina,
+          r.problema?.replace(/\n/g,' \\n '),
+          r.causa?.replace(/\n/g,' \\n '),
+          r.acao?.replace(/\n/g,' \\n '),
+          r.foto || ''
+        ].map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(';');
+        csvRows.push(line);
+      }
+      const blob = new Blob([csvRows.join('\n')], {type:'text/csv;charset=utf-8;'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `relatorios_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv`;
+      a.click(); URL.revokeObjectURL(a.href);
+    });
+
+    document.getElementById('btnXlsx').addEventListener('click', ()=>{
+      const rows = loadAll(); if(!rows.length){ alert('Nada para exportar.'); return; }
+      const data = [['Data','Linha','Máquina','Problema','Causa','Ação']];
+      for(const r of rows){ data.push([r.data,r.linha,r.maquina,r.problema,r.causa,r.acao]); }
+      const ws = XLSX.utils.aoa_to_sheet(data);
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Relatórios');
+      XLSX.writeFile(wb, `relatorios_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.xlsx`);
+    });
+
+    document.getElementById('btnClear').addEventListener('click', ()=>{
+      if(!confirm('Apagar TODOS os registros locais?')) return;
+      localStorage.removeItem(KEY); render();
+    });
+
+    // ======= Importar CSV (fundir & deduplicar) =======
+    const csvPicker = document.getElementById('csvPicker');
+    document.getElementById('btnImport').addEventListener('click', ()=> csvPicker.click());
+    csvPicker.addEventListener('change', async (ev)=>{
+      const file = ev.target.files?.[0];
+      if(!file) return;
+
+      try{
+        const text = await file.text();
+        // Usa o SheetJS para ler CSV (delimitador ;), com cabeçalho esperado:
+        // Data;Linha;Máquina;Problema;Causa;Ação;Foto(Base64)
+        const wb = XLSX.read(text, { type:'string' });
+        // Se não detectar, cria uma sheet a partir do CSV:
+        const ws = wb.Sheets[wb.SheetNames[0]] || XLSX.read(text, {type:'string'}).Sheets.Sheet1;
+        // Converte para JSON; SEP é automático, mas garantimos header:
+        const rowsCsv = XLSX.utils.sheet_to_json(ws, {defval:'', raw:false});
+        // Normaliza possíveis cabeçalhos com e sem acento:
+        const norm = (obj)=>({
+          data: obj['Data']||obj['data']||'',
+          linha: obj['Linha']||obj['linha']||'',
+          maquina: obj['Máquina']||obj['Maquina']||obj['maquina']||'',
+          problema: obj['Problema']||obj['problema']||'',
+          causa: obj['Causa']||obj['causa']||'',
+          acao: obj['Ação']||obj['Acao']||obj['acao']||'',
+          foto: obj['Foto(Base64)']||obj['foto']||''
+        });
+
+        const imported = rowsCsv.map(norm).filter(r =>
+          r.data && r.linha && r.maquina && r.problema && r.causa && r.acao
+        );
+
+        const current = loadAll();
+        // Dedup: chave pelo conjunto de campos (ignora diferenças triviais de espaço/linha)
+        const keyOf = r => [
+          r.data, r.linha, r.maquina,
+          (r.problema||'').replace(/\s+/g,' ').trim(),
+          (r.causa||'').replace(/\s+/g,' ').trim(),
+          (r.acao||'').replace(/\s+/g,' ').trim(),
+          (r.foto||'') // manter foto como parte da chave
+        ].join('||');
+
+        const seen = new Set(current.map(keyOf));
+        let added = 0;
+        for(const r of imported){
+          const k = keyOf(r);
+          if(!seen.has(k)){
+            current.push(r);
+            seen.add(k);
+            added++;
+          }
+        }
+        saveAll(current);
+        render();
+        alert(`Importação concluída. Registros adicionados: ${added}`);
+      }catch(err){
+        console.error(err);
+        alert('Falha ao importar CSV. Verifique o arquivo (cabeçalho e separador).');
+      }finally{
+        ev.target.value = '';
+      }
+    });
+
+    // ======= Inicializar =======
+    render();
+  </script>
+</body>
+</html>
